@@ -216,7 +216,7 @@ Local Fox starts by asking for the project, before the window opens:
   | `instructions.md` | The project instructions, given to the model at the start of every conversation |
   | `tools-config.json` | The tools' config; `instructions_file` names the instructions |
   | `commands.json` | The commands the AI may run: **empty at first**, so it runs none until you add them |
-  | `commands-examples.json` | Commands for common Python and npm projects, to copy into `commands.json`; nothing reads it |
+  | `commands-examples.json` | Commands for common Python, npm and Rust (cargo) projects, to copy into `commands.json`; nothing reads it |
   | `context/` | The AI's plans; the only part of the folder the tools may use |
   | `conversations/` | The saved conversations (below) |
   | `suggested-commands.json`, `.gitignore` | Commands the AI suggested; what is each person's own (plans, suggestions, conversations) |

@@ -9,9 +9,13 @@ them their version.
 
 ## Unreleased
 
-- A shortened file read keeps the signature of each part it leaves out also when a JSDoc comment is above it
-  (before, only the comment's first line `/**` was kept), and so will a Rust doc comment or attribute.
-- The executable bundles tree-sitter's Rust grammar, for the Rust outlines of the tools' next version.
+- **Rust projects**: the bundled tools are ollmcp-generic-tools 1.0.1, which outline `.rs` files (functions,
+  structs, enums, traits, impls with their methods, modules, constants and macros, with their doc comment
+  summaries), so Rust files get section reads, the outline after every edit and the best-matching function in
+  relevance searches. `commands-examples.json` has cargo commands to copy (check, test, clippy, fmt, add). Sections
+  are also found by their kind and name, e.g. `struct Parser` apart from `impl Parser`.
+- A shortened file read keeps the signature of each part it leaves out also when a doc comment (JSDoc, Rust's
+  `///`) or attributes are above it; before, only the comment's first line was kept.
 
 ## 1.2.1 (2026-11-25)
 
