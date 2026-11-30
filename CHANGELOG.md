@@ -7,7 +7,7 @@ projects rely on (settings, saved conversations, set-up projects).
 Changes on the `dev` branch are listed under "Unreleased" at the top; a release (`dev` merged into `main`) gives
 them their version.
 
-## Unreleased
+## 1.2.2 (2026-11-30)
 
 - **Rust projects**: the bundled tools are ollmcp-generic-tools 1.0.1, which outline `.rs` files (functions,
   structs, enums, traits, impls with their methods, modules, constants and macros, with their doc comment
