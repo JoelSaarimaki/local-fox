@@ -39,6 +39,9 @@ SHORTEN_TOOLS = {"read_file_with_metadata", "search_text_in_files"}
 _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _LINES = re.compile(r"^- Lines: (\d+)-(\d+) of \d+", re.MULTILINE)
 _PY_HEADER = re.compile(r"^(\s*)(?:async\s+def|def|class)\s+(\w+)")
+# The lines a code section's span starts with above its signature: decorators, Rust attributes, and doc comments
+# (JSDoc, Rust's '///'), which the tools' outlines include in the span
+_ABOVE_SIGNATURE = re.compile(r"^\s*(?:@|#!?\[|//|/\*|\*)")
 _MATCH = re.compile(r"^(.+?):(\d+):")  # A match in grep's format, before the tools named each file once
 _ROW = re.compile(r"^(\d+)([:-]) ")  # A match (:) or a context line (-) under its file's path
 MARK = "⋯"
@@ -153,12 +156,14 @@ def _python_parts(code: list[str], first: int) -> list[Part]:
         parts.append(Part(first + start, first + end, names, qualified))
     return parts
 
-def _head_length(code: list[str], start: int, end: int) -> int:
+def _head_length(code: list[str], start: int, end: int, markdown: bool = False) -> int:
     """
-    Returns how many of a part's first lines to keep: its decorators and its def, class or heading line.
+    Returns how many of a part's first lines to keep: its decorators, attributes and doc comments, and its
+    signature (def, class, fn, function) or heading line. Without the comments, a JSDoc or Rust doc comment's first
+    line would be kept instead of the signature.
     """
     n = 0
-    while start + n <= end and code[start + n].lstrip().startswith("@"):
+    while start + n <= end and not markdown and _ABOVE_SIGNATURE.match(code[start + n]):
         n += 1
     return min(n + 1, end - start + 1)
 
@@ -244,7 +249,7 @@ def _read_plan(entry: c.Entry) -> Shortening | None:
         start, end = part.start - first, part.end - first
         if start < 0 or end >= len(code) or end < start or part.always:
             continue
-        head = _head_length(code, start, end) if part.keep_head else 0
+        head = _head_length(code, start, end, markdown) if part.keep_head else 0
         if end - start + 1 - head < 3:
             continue  # Too short to be worth a marker
         what = f" ({part.label})" if part.label and not head else ""

@@ -35,7 +35,7 @@ hiddenimports = (collect_submodules("mcp", filter=lambda name: not name.startswi
                  # The tools import their toolsets by name (importlib), so PyInstaller cannot find them itself
                  + collect_submodules("ollmcp_tools")
                  + collect_submodules("tree_sitter") + collect_submodules("tree_sitter_javascript")
-                 + collect_submodules("tree_sitter_typescript"))
+                 + collect_submodules("tree_sitter_typescript") + collect_submodules("tree_sitter_rust"))
 # The templates that the setup copies into a project, and the version shown in the feed
 datas = collect_data_files("ollmcp_tools") + copy_metadata("ollmcp-tools")
 # Local Fox's own project instructions template, used by the setup instead of the tools' one

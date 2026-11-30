@@ -455,7 +455,7 @@ model goes on without knowing its task. Local Fox keeps that from happening:
   whole conversation again, which took two to three minutes per request for 55 000 tokens on a laptop's CPU.
 - **First, old responses are shortened** to what is still in use. A file read keeps the functions and classes that
   the conversation has named since the read (in the model's thinking and replies, the arguments of its later calls,
-  or your messages); the others keep only their first line, with the lines left out marked
+  or your messages); the others keep only their first line (a function's signature, with its decorators and doc comment), with the lines left out marked
   (`⋯ lines 120-180 left out ⋯`), so the model still sees what the file has and where, and can read one part again
   by its section. A Markdown document is kept whole if its path was named since, and otherwise as its headings. A
   text search keeps the matches in the files named since, and gives the line numbers of the others. Only the

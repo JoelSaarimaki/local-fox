@@ -53,6 +53,16 @@ def test_a_partial_read_that_does_not_parse_is_split_at_its_def_lines():
     assert function("clear", "    ") in code
     assert "section='total'" in short
 
+def test_a_left_out_part_keeps_its_doc_comment_and_signature():
+    # The tools' outlines start a section at its JSDoc (or a Rust item at its '///' and '#[...]' lines)
+    body = "\n\n".join(f"/**\n * Computes {name}.\n */\nexport function {name}(x) {{\n"
+                       + "\n".join(f"  const v{i} = x + {i};" for i in range(40)) + "\n  return x;\n}"
+                       for name in ["alpha", "beta"])
+    short = condense.shorten(read("src/calc.js", body), "Change beta")
+    code = short.split("```python\n")[1].split("\n```")[0]
+    assert "/**\n * Computes alpha.\n */\nexport function alpha(x) {\n  ⋯ lines 5-46 left out ⋯" in code
+    assert "const v39 = x + 39;\n  return x;\n}" in code.split("function beta")[1]
+
 def test_markdown_is_kept_whole_if_named_and_otherwise_as_its_headings():
     text = "# Plan\n\nIntro line.\n\n## Steps\n\n" + "\n".join(f"- step {i} with some words" for i in range(30)) + "\n\n## Done\n\nNothing yet.\nOr maybe.\nNot sure."
     entry = tool("read_file_with_metadata", {"path": ".local-fox/context/plan.md"},

@@ -7,6 +7,12 @@ projects rely on (settings, saved conversations, set-up projects).
 Changes on the `dev` branch are listed under "Unreleased" at the top; a release (`dev` merged into `main`) gives
 them their version.
 
+## Unreleased
+
+- A shortened file read keeps the signature of each part it leaves out also when a JSDoc comment is above it
+  (before, only the comment's first line `/**` was kept), and so will a Rust doc comment or attribute.
+- The executable bundles tree-sitter's Rust grammar, for the Rust outlines of the tools' next version.
+
 ## 1.2.1 (2026-11-25)
 
 - **ollmcp-generic-tools is a submodule** of this repository (`git clone --recurse-submodules`), and the build

@@ -87,7 +87,7 @@ it left the file hash out of edits before the tools stopped needing one (1.1.0).
   responses never). In the order below, out-of-date reads are removed whole and the others first shortened
   (`condense.py`): a read keeps the functions and classes the conversation named since the read (the model's thinking,
   replies and call arguments, and the user's messages; never tool responses, and only the current conversation, as
-  the entries start again at "Clear"), the rest keeps its first line and a `⋯ lines a-b left out ⋯` marker; Markdown
+  the entries start again at "Clear"), the rest keeps its first line (with the decorators, attributes and doc comments above it, so the signature stays) and a `⋯ lines a-b left out ⋯` marker; Markdown
   is kept whole if its path was named since, otherwise as headings; a text search keeps the files named since. If
   that is not enough, the parts that were named go too, across the responses, by their last mention, oldest first
   (`condense.last_mention`; the latest reads of the files the user named last, and parts the user's messages name
