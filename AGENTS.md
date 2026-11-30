@@ -263,7 +263,7 @@ it left the file hash out of edits before the tools stopped needing one (1.1.0).
   It follows the workflow of the tools' template; when that template's workflow changes, carry the change over.
   It must name only existing tools (a test checks this against the tools' `TOOLSETS`). Measure any shortening with
   `tools/compare.py`: a version of about 930 tokens (2026-11-03, kept in `local-only/`) kept the modes but read the
-  needed files first in 6 of 14 runs instead of 11 of 14 (results in ollmcp-generic-tools' local_ai_test_results.md). Projects set up earlier
+  needed files first in 6 of 14 runs instead of 11 of 14 (results in ollmcp-generic-tools' local_ai_test_results.md). The rules on reusing the project's existing functions, on a type check not being a test run and on matching the request's examples were added on 2026-11-30 after scenarios in Python, React/TypeScript and Rust with hidden tests (`local-only/model-tests/`, results in its RESULTS.md): qwen3.6:35b passed 9 of 10 instead of 8, reused the existing helpers more often and stayed within the request; `tools/compare.py` stayed level. Projects set up earlier
   still have the `dev_` names; the name resolution covers them. `tools/compare.py` uses Local Fox's template by
   default (`--instructions tools` for the tools' one). The template is package data (pyproject, and the spec's `datas`).
 - **The mouse wheel changed dropdowns and number fields** under the cursor while scrolling the settings.

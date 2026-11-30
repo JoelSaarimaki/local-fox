@@ -7,6 +7,14 @@ projects rely on (settings, saved conversations, set-up projects).
 Changes on the `dev` branch are listed under "Unreleased" at the top; a release (`dev` merged into `main`) gives
 them their version.
 
+## Unreleased
+
+- **The instructions template asks the model to reuse the project's existing functions** before writing a
+  calculation, check or format, and says how to find them; that a type check or build alone is not a test run;
+  and that a result must match the examples a request gives. In tests with qwen3.6:35b, it reused the existing
+  helpers more often and passed more hidden tests. Projects set up earlier keep their instructions: copy the
+  three rules from a newly set-up project's `.local-fox/instructions.md` if you want them.
+
 ## 1.2.2 (2026-11-30)
 
 - **Rust projects**: the bundled tools are ollmcp-generic-tools 1.0.1, which outline `.rs` files (functions,
