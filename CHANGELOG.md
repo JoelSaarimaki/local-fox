@@ -17,6 +17,13 @@ them their version.
   one. The project's own commands are not available. A folder that is set up already can be opened this way too,
   after a warning that offers to open it normally; its own configuration is not used, and its Local Fox folder is
   hidden from the tools.
+- **A tools config is checked by the tools before it is saved**: a change in the settings view's "Project tools" tab
+  or with the filemap's "Add path to …" is loaded by the bundled tools first, and a config they refuse is not saved;
+  the settings view says why. For the common mistakes the reason is explained with what to do instead: a file that
+  .gitignore hides, put in `allowed_paths`, can be read already, and `read_only_files` shows it in the file list.
+  When the tools do not start because of a config edited by hand, the feed shows their reason first (it was the last
+  line of a traceback after "Connection closed"), and where to correct it. The help texts of `allowed_paths` and
+  `read_only_files` say how they relate to .gitignore.
 - The bundled tools are ollmcp-generic-tools 1.0.3, which take their config from the client as JSON
   (`MCP_TOOLS_CONFIG_JSON`); temporary projects need it.
 - **The instructions template asks the model to reuse the project's existing functions** before writing a

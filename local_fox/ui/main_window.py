@@ -982,7 +982,8 @@ class MainWindow(QMainWindow):
         if not project:
             return
         try:
-            text = tools_config.change_path(project, key, Path(path), add, self.session.temporary if self.session else None)
+            text = tools_config.change_path(project, key, Path(path), add, self.session.temporary if self.session else None,
+                                            settings=self.settings)
         except tools_config.ToolsConfigError as error:
             self._local_error(str(error))
             return

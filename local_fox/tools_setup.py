@@ -24,6 +24,7 @@ from .filemap import CONFIG_NAME, INSTRUCTIONS_NAME, LEGACY_FOLDER, PROJECT_FOLD
 
 TOOLS_MODULE = "ollmcp_tools"
 SERVER_FLAG = "--tools-server"
+CHECK_FLAG = "--check-tools-config"  # The executable checks a tools config with the bundled tools (run_check)
 MAX_OUTPUT_CHARS = 16000  # The largest tool response in a new project, about 4 000 tokens
 CONVERSATIONS = "conversations"  # The saved conversations, in the project's Local Fox folder
 # How the tools take the Ollama API key from the client that starts them (ollmcp_tools.common reads a config on import,
@@ -76,6 +77,27 @@ def run_server() -> int:
     """
     from ollmcp_tools.__main__ import main
     return main([])
+
+def run_check() -> int:
+    """
+    Loads the bundled tools with the config of the environment and creates their server without running it, in the
+    process LocalFox.exe --check-tools-config started. A config the tools refuse raises their error, which ends the
+    process with it in stderr; tools_config.verify reads it from there.
+    """
+    from ollmcp_tools.__main__ import create_server
+    create_server()
+    return 0
+
+def check_command() -> list[str] | None:
+    """
+    Returns the command that checks a tools config with the bundled tools (run_check), or None without them. It runs
+    the tools' own checks, the same as a start, so Local Fox repeats none of their rules.
+    """
+    if not bundled_version():
+        return None
+    if frozen():
+        return [sys.executable, CHECK_FLAG]
+    return [sys.executable, "-c", f"from {TOOLS_MODULE}.__main__ import create_server; create_server()"]
 
 class SetupRefused(Exception):
     """A folder that must not be set up: a system folder, or one whose .mcp.json cannot be read."""

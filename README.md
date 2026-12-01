@@ -203,7 +203,8 @@ Local Fox starts by asking for the project, before the window opens:
 
 - **Only a project is prompted.** A folder is a project when it is set up: it has a `.local-fox` folder with
   the tools config (or the `.ollmcp-tools` folder of the tools' own init). A `.mcp.json` alone does not count.
-  The window only ever opens a project, and the command line refuses to start in any other folder.
+  The window only ever opens a project, and the command line refuses to start in any other folder, except a
+  folder you choose to open as a [temporary project](#temporary-projects).
 - **Setting up is always deliberate**: only from the setup question (above), or `--setup` on the command line.
   `/setup` (**Set up project** in the ≡ menu) creates an open project's missing files, after confirming them.
   Nothing is created before you confirm. A drive root (`C:\`, `D:\`, or a disk under `/Volumes`), the home
@@ -323,7 +324,8 @@ question. A question says what it means first, and the folder opens only with **
 - **Add path to allowed**, **Add path to read-only** and **Add path to forbidden** in the filemap's menu add the
   path to `allowed_paths` (inside a forbidden folder),
   `read_only_files` or `forbidden_paths` of the project's tools config, or remove it from there. Only you make
-  these changes, never the model. The feed says what changed and offers **Restart tools and clear**: the tools
+  these changes, never the model. The tools check the change first, and a change they refuse is not made. The
+  feed says what changed and offers **Restart tools and clear**: the tools
   read their config when they start, and the model gets the tools and the filemap again in a new conversation.
 - **Feed**: the instructions, filemap and tool definitions given to the model (collapsed), your prompts, the
   model's thinking and answers, and its tool calls. The **latest** tool call (with its arguments and response; an
@@ -368,8 +370,11 @@ setting does. **Save** writes it: the model, context size, CPU threads and Ollam
 **Save and clear** applies them all at once. A **Default** button beside each setting sets it back to its
 default, and **Restore defaults** sets them all but the API key; nothing is written until you save. Its **Project tools** tab shows the open project's tools config
 (`.local-fox/tools-config.json`) the same way; settings it does not know are kept, and a saved change asks
-to restart the tools (Save and clear restarts them). The tools' own rules are checked by the tools: a server
-that does not start with the new config shows its error in the feed.
+to restart the tools (Save and clear restarts them). The tools' own rules are checked by the tools: before a
+changed tools config is saved, the bundled tools load it (about a second), and a config they refuse is not saved.
+The view says why, with what to do instead for the common mistakes, such as a gitignored file put in
+`allowed_paths` (it can be read already; `read_only_files` shows it in the file list). A config edited by hand
+outside Local Fox is not checked before: the feed then says why the tools did not start.
 
 `config.json` is created with these defaults:
 
@@ -466,6 +471,7 @@ recognizes these:
 | Ollama closed the connection in the middle of a reply | Asking again; Ollama's log |
 | The model is not installed, cannot call tools, or cannot think | `ollama pull`, another model, or the `think` setting |
 | The tools' server stopped | **Restart tools and clear**; its log in `logs/server-<key>.log` (the model is told not to call tools until then) |
+| The tools did not start, as they refuse their config | The tools' reason first, with what to do instead for the common mistakes, and correcting the config in the settings view's **Project tools** tab with **Save and clear** |
 
 ## Fitting the context
 

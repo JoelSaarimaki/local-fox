@@ -13,6 +13,7 @@ bundled copy of them, unless use_bundled is off (see tools_setup.py).
 import asyncio
 import json
 import os
+import re
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from datetime import datetime
@@ -21,6 +22,7 @@ from pathlib import Path
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from .tools_config import JSON_SOURCE, error_line, explain
 from .tools_setup import API_KEY_ENV_VAR, runs_the_tools, server_command
 
 @dataclass
@@ -91,7 +93,7 @@ class Servers:
                 try:
                     await self._start_one(stack, key, spec)
                 except Exception as error:  # A broken server must not stop the others
-                    self.errors.append(f"The server '{key}' did not start: {error!r}{self._log_tail(key)}")
+                    self.errors.append(self._failure(key, spec, error))
             ready.set()
             await self._close.wait()
 
@@ -134,6 +136,22 @@ class Servers:
         self.sessions[key] = session
         for tool in listed:
             self.tools.append(ServerTool(key, tool.name, tool.name, tool.description or "", dict(getattr(tool, "input_schema", None) or getattr(tool, "inputSchema", None) or {"type": "object"})))
+
+    def _failure(self, key: str, spec: dict, error: Exception) -> str:
+        """
+        Returns why a server did not start, for the feed. For the tools' server, the error of their traceback comes
+        first (the MCP client only sees the connection close), explained if it is a mistake users make, and a refused
+        config gets where to correct it. The end of the log follows for the details.
+        """
+        tail = self._log_tail(key)
+        # The log holds every start of the run, each after a '--- time project' line: the error is in the last one
+        reason = error_line(tail.rsplit("\n--- ", 1)[-1]) if tail and isinstance(spec, dict) and runs_the_tools(spec) else None
+        if not reason:
+            return f"The server '{key}' did not start: {error!r}{tail}"
+        about_config = reason.startswith(JSON_SOURCE) or re.match(r"^.+\.json: ", reason) is not None
+        advice = ("\n\nCorrect the tools config in the settings view's \"Project tools\" tab (/settings), and choose "
+                  "\"Save and clear\", which starts the tools again." if about_config else "")
+        return f"The tools' server '{key}' did not start: {explain(reason)}{advice}{tail}"
 
     def _log_tail(self, key: str) -> str:
         try:

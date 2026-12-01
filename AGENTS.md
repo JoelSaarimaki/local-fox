@@ -186,10 +186,10 @@ it left the file hash out of edits before the tools stopped needing one (1.1.0).
 |---|---|
 | `local_fox/session.py` | The session loop: system message, streaming from Ollama, tool calls, approvals, stop, step limit, context full |
 | `local_fox/mcp_servers.py` | Starts the servers of `.mcp.json`, tool payload and name resolution |
-| `local_fox/tools_setup.py` | The bundled tools: which server runs them and how, `--tools-server`, setting up a project |
+| `local_fox/tools_setup.py` | The bundled tools: which server runs them and how, `--tools-server`, `--check-tools-config`, setting up a project |
 | `local_fox/templates/instructions.md` | Local Fox's project instructions template, written into a project by the setup |
 | `local_fox/temporary_project.py`, `templates/temporary-instructions.md` | Temporary projects: the tools config and instructions in memory, the tools' server with `MCP_TOOLS_CONFIG_JSON`, the warning about an earlier setup |
-| `local_fox/tools_config.py` | The user's changes to the project's tools config: checks, path lists, the filemap's actions |
+| `local_fox/tools_config.py` | The user's changes to the project's tools config: checks (the tools' own through `verify`), explanations of their errors, path lists, the filemap's actions |
 | `local_fox/filemap.py` | The tools' path rules (forbidden, allowed, read-only, ignored) and the filemap for the model |
 | `local_fox/session_log.py` | The JSON-lines log of the run, emptied at every start |
 | `local_fox/saved_conversations.py` | Saving, listing and loading the project's conversations |
@@ -200,7 +200,7 @@ it left the file hash out of edits before the tools stopped needing one (1.1.0).
 | `local_fox/ollama_server.py` | The Ollama panel's data: polling `ollama ps`, the activity text, starting and stopping `ollama serve` |
 | `local_fox/shell_path.py` | macOS: the login shell's PATH, added at the start |
 | `local_fox/config.py`, `export.py`, `cli.py` | Settings, Markdown export, the command line for testing the core |
-| `local_fox/__main__.py` | The entry point of the window and the executable; `--tools-server` runs the bundled tools instead |
+| `local_fox/__main__.py` | The entry point of the window and the executable; `--tools-server` runs the bundled tools instead, `--check-tools-config` checks a tools config with them |
 | `local_fox/ui/` | The window: `app.py` (the start), `project_dialog.py`, `main_window.py`, `settings_view.py`, `feed.py` + `render.py` (HTML), `filemap_view.py`, `document_view.py` (files opened from the filemap, in tabs beside the feed), `ollama_panel.py`, `connect_dialog.py` (its "Connect to Ollama server"), `prompt.py`, `bridge.py`, `theme.py` (the palette and stylesheets), `wheel_guard.py` (the wheel scrolls past dropdowns and number fields), `logo.py` (the fox and the icons) |
 | `tools/compare.py` | Runs ollmcp-generic-tools' comparison scenarios through the core |
 | `packaging/local_fox.spec`, `build.ps1`, `build.sh` | The executable (Windows), the application (macOS, Linux) |
@@ -266,7 +266,13 @@ it left the file hash out of edits before the tools stopped needing one (1.1.0).
   for `condense.py`; it reads no config and no files) and the package's `templates` are used in-process. If the tools' init or templates change (new files, renamed settings), carry it over to
   `tools_setup._template_files`.
 - **The tools' rules stay in the tools**: `tools_config.check` checks only the kinds of the values. Don't copy the
-  tools' validation; a server that does not start with a config shows its error (and its log's end) in the feed.
+  tools' validation. Before a changed config is saved (the settings view, the filemap's "Add path to …"),
+  `tools_config.verify` lets the bundled tools load it in a process of their own (`create_server()` without running
+  it; `LocalFox.exe --check-tools-config` in the executable, `tools_setup.check_command`), and a config they refuse is
+  not saved. A server that does not start with a config changed elsewhere shows the tools' error first in the feed
+  (`Servers._failure`, which reads it from the log's last start). Both put an explanation before the tools' message
+  for the mistakes users make (`tools_config.HINTS`, e.g. a gitignored file in `allowed_paths`); add a case there,
+  with a test, for a new one users meet.
 - **8.3 short paths** (`C:\Users\JOELSA~1\...`, e.g. from `%TEMP%`) differ from the long ones under
   `os.path.abspath`; compare paths with `Path.resolve()`, which expands them.
 - **Windows PowerShell 5.1** treats a native command's stderr as an error under `$ErrorActionPreference = "Stop"`;
@@ -276,8 +282,9 @@ it left the file hash out of edits before the tools stopped needing one (1.1.0).
 - Qt's rich text supports only part of CSS; style the feed in `ui/theme.py` (`feed_css`) and check it in a screenshot.
 - **Instructions template**: the setup writes Local Fox's own `local_fox/templates/instructions.md` into a project,
   not the tools' template, which names the tools with ollmcp's `dev_` prefix and is written for ollmcp's start.
-  It follows the workflow of the tools' template; when that template's workflow changes, carry the change over.
-  It must name only existing tools (a test checks this against the tools' `TOOLSETS`). Measure any shortening with
+  It follows the workflow of the tools' template; when that template's workflow changes, carry the change over,
+  also to `templates/temporary-instructions.md` (the same workflow without plans and project commands). Both
+  must name only existing tools (tests check this against the tools' `TOOLSETS`). Measure any shortening with
   `tools/compare.py`: a version of about 930 tokens (2026-11-03, kept in `local-only/`) kept the modes but read the
   needed files first in 6 of 14 runs instead of 11 of 14 (results in ollmcp-generic-tools' local_ai_test_results.md). The rules on reusing the project's existing functions, on a type check not being a test run and on matching the request's examples were added on 2026-11-30 after scenarios in Python, React/TypeScript and Rust with hidden tests (`local-only/model-tests/`, results in its RESULTS.md): qwen3.6:35b passed 9 of 10 instead of 8, reused the existing helpers more often and stayed within the request; `tools/compare.py` stayed level. Projects set up earlier
   still have the `dev_` names; the name resolution covers them. `tools/compare.py` uses Local Fox's template by

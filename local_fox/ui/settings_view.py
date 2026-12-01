@@ -20,6 +20,7 @@ import json
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton,
                                QScrollArea, QSizePolicy, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
@@ -493,6 +494,7 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.temporary = temporary  # The open temporary project, whose tools config is saved in memory
+        self.project = project
         # refuse(settings) returns why a plain "Save" cannot apply them now (the window's _settings_refused), or None
         self.refuse = refuse
         self.resize(820, 760)
@@ -586,6 +588,15 @@ class SettingsDialog(QDialog):
             tools_values = self.tools_form.values() if self.tools_form and self.tools_form.changed() else None
             if tools_values is not None:
                 tools_config.check(tools_values)
+                # The tools check the config by their own rules, with the settings being saved (the API key, bundled_tools)
+                QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+                try:
+                    problem = tools_config.verify(self.project, tools_values, self.temporary, app_values)
+                finally:
+                    QGuiApplication.restoreOverrideCursor()
+                if problem:
+                    self.tabs.setCurrentIndex(1)  # The tab of the setting
+                    raise tools_config.ToolsConfigError(f"the tools refuse this tools config.\n\n{problem}")
             settings = config_module.save(app_values)
             if tools_values is not None:
                 tools_config.write(self.tools_form.path, tools_values, self.temporary)
