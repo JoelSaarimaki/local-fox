@@ -7,7 +7,7 @@ projects rely on (settings, saved conversations, set-up projects).
 Changes on the `dev` branch are listed under "Unreleased" at the top; a release (`dev` merged into `main`) gives
 them their version.
 
-## Unreleased
+## 1.3.0 (2026-12-01)
 
 - **Temporary projects**: "Temporary project" in the start dialog (and "Open as temporary project" in the setup
   question, `--temporary` on the command line) opens a folder without setting it up. Local Fox writes nothing into
