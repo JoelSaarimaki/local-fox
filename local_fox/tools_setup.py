@@ -71,12 +71,36 @@ def server_command(spec: dict, use_bundled: bool) -> tuple[str, list[str], str]:
             return sys.executable, ["-m", TOOLS_MODULE], source
     return command, args, f"{command} {' '.join(args)}".strip()
 
+def _without_dialog(run) -> int:
+    """
+    Runs a mode of the executable and returns its exit code, writing an error's traceback to stderr and returning 1.
+    The windowed executable shows an exception that ends it in a message box with the traceback, which waits for a
+    click: a server that refused its config popped it up on the user's screen, and a check waited for it until its
+    time limit. Caught here, the error goes only to stderr, which the server's log or the check reads.
+    """
+    try:
+        return run()
+    except Exception:
+        import traceback
+        text = traceback.format_exc()
+        stream = sys.stderr
+        try:
+            if stream is None:  # A windowed program without a stderr handle of Python's: the process's own
+                stream = open(2, "w", encoding="utf-8", errors="replace", closefd=False)
+            stream.write(text)
+            stream.flush()
+        except (OSError, ValueError):
+            pass  # Nowhere to write it: the exit code still tells
+        return 1
+
 def run_server() -> int:
     """
     Runs the bundled tools' MCP server over stdio, in the process LocalFox.exe --tools-server started.
     """
-    from ollmcp_tools.__main__ import main
-    return main([])
+    def run() -> int:
+        from ollmcp_tools.__main__ import main
+        return main([])
+    return _without_dialog(run)
 
 def run_check() -> int:
     """
@@ -84,9 +108,11 @@ def run_check() -> int:
     process LocalFox.exe --check-tools-config started. A config the tools refuse raises their error, which ends the
     process with it in stderr; tools_config.verify reads it from there.
     """
-    from ollmcp_tools.__main__ import create_server
-    create_server()
-    return 0
+    def run() -> int:
+        from ollmcp_tools.__main__ import create_server
+        create_server()
+        return 0
+    return _without_dialog(run)
 
 def check_command() -> list[str] | None:
     """

@@ -194,3 +194,20 @@ def test_commands_start_empty_with_examples(tmp_path, home):
     assert json.loads((project / ".local-fox" / "commands.json").read_text(encoding="utf-8")) == {}
     examples = json.loads((project / ".local-fox" / "commands-examples.json").read_text(encoding="utf-8"))
     assert "run_tests" in examples
+
+@pytest.mark.parametrize("mode", ["run_check", "run_server"])
+def test_the_executables_tools_modes_end_with_their_error_on_stderr_not_in_a_dialog(tmp_path, mode):
+    import os
+    import subprocess
+    from pathlib import Path
+    # In the windowed executable, an exception that ends the process opens a message box that waits for a click;
+    # the modes catch it, write the traceback to stderr and exit with 1. Run in a process of their own, as the tools
+    # read their config when imported.
+    env = {**os.environ, "MCP_TOOLS_CONFIG_JSON": json.dumps({"project_dir": str(tmp_path), "allowed_paths": ["a.txt"]}),
+           "MCP_TOOLS_OLLAMA_API_KEY": "", "PYTHONPATH": str(Path(__file__).resolve().parent.parent)}
+    env.pop("MCP_TOOLS_CONFIG", None)
+    result = subprocess.run([sys.executable, "-c", f"from local_fox.tools_setup import {mode}; raise SystemExit({mode}())"],
+                            env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+                            stdin=subprocess.DEVNULL)
+    assert result.returncode == 1
+    assert "Traceback" in result.stderr and "'allowed_paths' must be inside a folder of 'forbidden_paths'" in result.stderr

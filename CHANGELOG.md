@@ -24,6 +24,9 @@ them their version.
   When the tools do not start because of a config edited by hand, the feed shows their reason first (it was the last
   line of a traceback after "Connection closed"), and where to correct it. The help texts of `allowed_paths` and
   `read_only_files` say how they relate to .gitignore.
+- In the executable, the tools' server that stopped with an error (such as a refused config) opened a window with
+  a traceback, and the server ended only when it was closed. The error now goes only to the server's log, and the
+  feed shows it.
 - The bundled tools are ollmcp-generic-tools 1.0.3, which take their config from the client as JSON
   (`MCP_TOOLS_CONFIG_JSON`); temporary projects need it.
 - **The instructions template asks the model to reuse the project's existing functions** before writing a
