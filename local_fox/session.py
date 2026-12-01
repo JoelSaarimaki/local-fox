@@ -25,6 +25,7 @@ from .mcp_servers import Servers
 from . import ollama_server
 from .ollama_errors import explain, explain_connection
 from .session_log import LOG_NAME, SessionLog
+from .temporary_project import SERVER_KEY, TemporaryProject, config_text, server_spec
 
 WRITE_TOOLS = {"write_file", "edit_file", "move_file", "delete_file", "restore_file"}
 RESTART_TOOLS = "Restart tools and clear"  # The action that restarts the MCP servers (the window does it)
@@ -113,9 +114,12 @@ def auto_choice(options: list[str]) -> str | None:
 
 class Session:
     def __init__(self, config: dict, project: Path, frontend: Frontend | None = None, extra_env: dict | None = None,
-                 log_dir: Path | None = None):
+                 log_dir: Path | None = None, temporary: TemporaryProject | None = None):
         self.config = dict(config)
         self.project = Path(project).resolve()
+        # A temporary project (temporary_project.py): its tools config and instructions are in memory, and its
+        # conversations are not saved. None for a set-up project, whose files hold them.
+        self.temporary = temporary
         self.frontend = frontend or Frontend()
         self.extra_env = extra_env
         self.log_dir = log_dir or data_dir() / "logs"
@@ -182,12 +186,16 @@ class Session:
     async def start(self) -> None:
         """
         Starts the project's MCP servers, reads the model's details and starts the first conversation. Raises
-        NotSetUp for a folder that is not set up as a project: the model is never prompted outside one.
+        NotSetUp for a folder that is not set up as a project: the model is never prompted outside one, except in a
+        temporary project the user chose to open, and never in a folder that must not be a project (refusal).
         """
-        if not tools_setup.is_set_up(self.project):
+        if self.temporary is not None:
+            if reason := tools_setup.refusal(self.project):
+                raise NotSetUp(reason)
+        elif not tools_setup.is_set_up(self.project):
             raise NotSetUp(f"{self.project.as_posix()} is not set up as a project: it has no .local-fox folder with a tools config. "
                            "Set it up first (/setup in the window, --setup on the command line).")
-        self.rules = Rules(self.project)
+        self.rules = self._rules()
         self.servers = self._new_servers()
         self.tools_config_text = self.read_tools_config()
         await self.servers.start()
@@ -212,14 +220,24 @@ class Session:
         Returns the project's MCP servers, to be started, with the settings as they are now: whether the tools run
         bundled, and the Ollama API key for the tools' web toolset.
         """
+        given = {SERVER_KEY: server_spec(self.temporary)} if self.temporary is not None else None
         return Servers(self.project, self.log_dir, self.extra_env, self.config.get("bundled_tools", True),
-                       api_key=self.config.get("ollama_api_key", ""))
+                       api_key=self.config.get("ollama_api_key", ""), servers=given)
+
+    def _rules(self) -> Rules:
+        """
+        Returns the tools' path rules of the project as they are now: from its tools config, or a temporary project's.
+        """
+        return Rules(self.project, self.temporary.config if self.temporary is not None else None)
 
     def read_tools_config(self) -> str | None:
         """
         Returns the text of the project's tools config, or None if it cannot be read. The servers read it when they
-        start, so the text they started with tells whether a change of the file is applied yet.
+        start, so the text they started with tells whether a change of the file is applied yet. A temporary project's
+        config is the one in memory.
         """
+        if self.temporary is not None:
+            return config_text(self.temporary)
         try:
             return tools_config_path(self.project).read_text(encoding="utf-8")
         except OSError:
@@ -240,8 +258,9 @@ class Session:
     def save_conversation(self) -> None:
         """
         Saves the conversation in the project's conversations folder, once it has a prompt. A failure is shown once.
+        A temporary project's conversations are not saved: it has no folder of Local Fox's, and leaves nothing behind.
         """
-        if not any(e.kind == c.USER for e in self.entries):
+        if self.temporary is not None or not any(e.kind == c.USER for e in self.entries):
             return
         if self.saved_path is None:
             self.saved_path = saved.new_path(self.project)
@@ -339,7 +358,7 @@ class Session:
         self.saved_path, self._created = None, None
         self.allow_all = False
         self.changed_files = set()
-        self.rules = Rules(self.project)
+        self.rules = self._rules()
         self.frontend.reset()
         self._start_log()
         for message in self.servers.errors if self.servers else []:
@@ -374,15 +393,14 @@ class Session:
         tools, and a system message that changed under it would confuse it.
         """
         changed = []
-        path = instructions_path(self.project)
         try:
-            instructions = self._with_source(path, path.read_text(encoding="utf-8").strip())
+            instructions, source = self._current_instructions()
         except OSError:
-            instructions = ""
+            instructions, source = "", ""
         if instructions != self._instructions:
             self._instructions = instructions
             entry = next((e for e in self.entries if e.kind == c.INSTRUCTIONS), None)
-            title = f"Project instructions, read again before the first prompt ({self._shown(path)}, {format_number(estimate_tokens(instructions))} tokens)"
+            title = f"Project instructions, read again before the first prompt ({source}, {format_number(estimate_tokens(instructions))} tokens)"
             if entry:
                 entry.text, entry.title = instructions, title
                 self._update(entry)
@@ -391,7 +409,7 @@ class Session:
                 self.frontend.reset()
             changed.append("instructions")
         if self.config.get("filemap_for_model", True):
-            self.rules = Rules(self.project)
+            self.rules = self._rules()
             filemap, files, folders_only = model_filemap(self.rules, self.config.get("filemap_max_tokens", 2000))
             if filemap != self._filemap:
                 self._filemap = filemap
@@ -430,17 +448,27 @@ class Session:
         return (f"These are the project instructions, from `{self._shown(path)}`. You already have them: there is no need "
                 f"to read that file.\n\n{text}")
 
-    def _read_instructions(self, reloaded: bool) -> None:
+    def _current_instructions(self) -> tuple[str, str]:
+        """
+        Returns the instructions as the model gets them, and where they are from, for the feed. Raises OSError if the
+        project's file cannot be read. A temporary project's instructions are Local Fox's, in memory: they need no
+        line naming their file, as there is no file the model could look for.
+        """
+        if self.temporary is not None:
+            return self.temporary.instructions.strip(), "Local Fox's instructions for a temporary project"
         path = instructions_path(self.project)
+        return self._with_source(path, path.read_text(encoding="utf-8").strip()), self._shown(path)
+
+    def _read_instructions(self, reloaded: bool) -> None:
         try:
-            self._instructions = self._with_source(path, path.read_text(encoding="utf-8").strip())
+            self._instructions, source = self._current_instructions()
         except OSError:
             self._instructions = ""
-            self.notice(f"No project instructions: {path.as_posix()} was not found. "
+            self.notice(f"No project instructions: {instructions_path(self.project).as_posix()} was not found. "
                         "The session runs without them.")
             return
         label = "Project instructions reloaded" if reloaded else "Project instructions"
-        self.add(Entry(c.INSTRUCTIONS, text=self._instructions, title=f"{label} ({self._shown(path)}, {format_number(estimate_tokens(self._instructions))} tokens)"))
+        self.add(Entry(c.INSTRUCTIONS, text=self._instructions, title=f"{label} ({source}, {format_number(estimate_tokens(self._instructions))} tokens)"))
 
     def _shown(self, path: Path) -> str:
         """

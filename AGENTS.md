@@ -45,14 +45,29 @@ it left the file hash out of edits before the tools stopped needing one (1.1.0).
 ## Principles (from the design plan, keep them)
 
 - **The model is prompted only in a set-up project** (`tools_setup.is_set_up`: a tools config in the project's
-  folder; a `.mcp.json` alone is not enough). `Session.start` raises `NotSetUp` otherwise, the window opens only
-  a project (`ui/project_dialog.py` before it, `MainWindow.open_project` checks again), and the CLI exits.
+  folder; a `.mcp.json` alone is not enough), **or in a temporary project the user chose** (`temporary_project.py`).
+  `Session.start` raises `NotSetUp` otherwise, the window opens only a project (`ui/project_dialog.py` before it,
+  `MainWindow.open_project` checks again), and the CLI exits.
   **Setting up is deliberate**: only on the user's explicit action, after seeing `tools_setup.planned()`; never
   automatic, and `tools_setup.refusal()` refuses drive and disk roots, home folders, `~/Library` and system folders in every front end
   (`is_set_up` is False for them even with a tools config). Don't weaken either.
+- **A temporary project** (`temporary_project.py`, "Temporary project" in the start dialog, "Open as temporary
+  project" in the setup question, `--temporary` on the command line) opens a folder without setting it up, after
+  `ui/project_dialog.TemporaryDialog` has said what that means: **Local Fox writes nothing into the folder**. Its
+  tools config and instructions are in memory (`TemporaryProject`, `Session.temporary`) and gone when it closes;
+  the tools get the config as JSON in `MCP_TOOLS_CONFIG_JSON` (ollmcp-generic-tools 1.0.3; `project_dir` absolute,
+  no file to protect), so no file is written anywhere. Its instructions are `templates/temporary-instructions.md`:
+  the workflow of `instructions.md` without plans, which it neither asks for nor rules out (the user's decision of
+  2026-12-01: a user who wants a plan asks for one); keep the two templates' workflows in step. The `commands`
+  toolset is off by default (no registry). Its conversations are not saved, it is not added to the recent projects,
+  the tools config is not watched, and `refusal()` applies as in a setup. A set-up folder opened as a temporary
+  project is warned about first, with "Open normally"; its Local Fox folder (and `.ollmcp-tools`, or the folder its
+  `.mcp.json` names) is forbidden to the tools, and none of its configuration is used. Code that reads a project's
+  config takes the temporary project too: `Rules(project, config)`, `tools_config.read/write/path_actions/change_path(…, temporary)`,
+  `Servers(…, servers=)`. Backups stay in the tools' default backup folder outside the project, so edits can be undone.
 - **The start dialog** (`ui/project_dialog.py`, run by `ui/app.py` before the window): recent projects
-  (`recent_projects.py`, in the data folder, not a setting) and Choose folder (with Open on the right; Quit and Open config folder on the left); no preselection, no default button,
-  Enter ignored; the setup question has Set up the project and Back. Closing a dialog quits at the start and keeps the
+  (`recent_projects.py`, in the data folder, not a setting), Temporary project and Choose folder (with Open on the right; Quit and Open config folder on the left); no preselection, no default button,
+  Enter ignored; the setup question has Set up the project, Open as temporary project and Back. `choose_project` returns the folder, the setup's report and whether it is temporary. Closing a dialog quits at the start and keeps the
   open project later. `MainWindow` takes no project in its constructor: `app.py` calls `open_project` after the dialogs.
   Its fox is the logo, braille dots in `ui/logo.py` `FOX` (its only copy; edit it there), painted dot by dot
   (`fox_pixmap`): as text, braille comes from a fallback font with gaps between the lines that break the picture.
@@ -173,6 +188,7 @@ it left the file hash out of edits before the tools stopped needing one (1.1.0).
 | `local_fox/mcp_servers.py` | Starts the servers of `.mcp.json`, tool payload and name resolution |
 | `local_fox/tools_setup.py` | The bundled tools: which server runs them and how, `--tools-server`, setting up a project |
 | `local_fox/templates/instructions.md` | Local Fox's project instructions template, written into a project by the setup |
+| `local_fox/temporary_project.py`, `templates/temporary-instructions.md` | Temporary projects: the tools config and instructions in memory, the tools' server with `MCP_TOOLS_CONFIG_JSON`, the warning about an earlier setup |
 | `local_fox/tools_config.py` | The user's changes to the project's tools config: checks, path lists, the filemap's actions |
 | `local_fox/filemap.py` | The tools' path rules (forbidden, allowed, read-only, ignored) and the filemap for the model |
 | `local_fox/session_log.py` | The JSON-lines log of the run, emptied at every start |

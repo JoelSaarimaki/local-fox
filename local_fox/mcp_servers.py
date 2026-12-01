@@ -53,10 +53,13 @@ class Servers:
     """
     The running servers of a project. They are entered and closed in one task of their own, as the MCP
     client's task groups must be exited in the task that entered them; tools are called from any task.
+    The servers are those of the project's .mcp.json, or the given ones (a temporary project has no .mcp.json).
     """
 
-    def __init__(self, project: Path, log_dir: Path, extra_env: dict | None = None, use_bundled: bool = True, api_key: str = ""):
+    def __init__(self, project: Path, log_dir: Path, extra_env: dict | None = None, use_bundled: bool = True, api_key: str = "",
+                 servers: dict | None = None):
         self.project = project
+        self.given = servers
         self.log_dir = log_dir
         self.extra_env = extra_env or {}
         self.api_key = (api_key or "").strip()
@@ -80,7 +83,7 @@ class Servers:
     async def _run(self, ready: asyncio.Event) -> None:
         async with AsyncExitStack() as stack:
             try:
-                servers = read_mcp_json(self.project)
+                servers = read_mcp_json(self.project) if self.given is None else self.given
             except ServerError as error:
                 self.errors.append(str(error))
                 servers = {}

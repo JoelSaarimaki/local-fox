@@ -187,11 +187,12 @@ Local Fox starts by asking for the project, before the window opens:
 ![The start dialog: the fox logo, the name and version, the recent projects, and the "Quit", "Open config folder", "Choose folder" and "Open" buttons](docs/start-dialog.png)
 
 - **The start dialog** shows the name and version, and lists the recent projects (missing folders dimmed; right-click to remove one from the list)
-  and has **Choose folder** (next to **Open**), **Quit**, and **Open config folder** (the folder of `config.json`). Nothing is selected at first and Enter does nothing: a project opens with **Open**
+  and has **Temporary project** and **Choose folder** (next to **Open**), **Quit**, and **Open config folder** (the folder of `config.json`). Nothing is selected at first and Enter does nothing: a project opens with **Open**
   or a double click.
 - **A folder that is not a project yet** gets the setup question: the folder, exactly what setting it up would
-  create or change, **Set up the project**, and **Back** to the start dialog. A drive root or system folder gets
-  only the reason and **Back**.
+  create or change, **Set up the project**, **Open as temporary project**, and **Back** to the start dialog. A drive
+  root or system folder gets only the reason and **Back**.
+- **Temporary project** asks for a folder and opens it without setting it up (below).
 - **Closing either dialog (X, Esc, Quit) quits Local Fox** before anything else starts.
 - A folder given as an argument (`LocalFox.exe C:\...\project`) opens at once if it is a project, otherwise it
   starts with the setup question for it.
@@ -238,6 +239,32 @@ Local Fox starts by asking for the project, before the window opens:
   working in other clients. The tools entry of the feed says what each server runs. Set `bundled_tools` to
   `false` to run the command of `.mcp.json` as it is, e.g. to try a development version of the tools.
 - Other servers of `.mcp.json` run as they are given.
+
+### Temporary projects
+
+A temporary project is a folder opened without setting it up, e.g. to try something in a folder that should get
+no Local Fox files. Choose **Temporary project** in the start dialog, or **Open as temporary project** in the setup
+question. A question says what it means first, and the folder opens only with **Open as temporary project**.
+
+- **Local Fox writes nothing into the folder**: no `.mcp.json` and no `.local-fox`. The AI's tools can read and
+  change its files as in a set-up project.
+- **The settings are kept in memory** and are gone when you close Local Fox or open another project. The tools
+  config can be changed in the settings view's **Project tools** tab and with the filemap's **Add path to …**
+  actions, as in a project; the tools get it when they start (in `MCP_TOOLS_CONFIG_JSON`, from
+  ollmcp-generic-tools 1.0.3 on), so no config file is written anywhere.
+- **The instructions** are Local Fox's own for a temporary project (`local_fox/templates/temporary-instructions.md`):
+  the workflow of a project's instructions without saved plans, as there is no folder for them. They neither ask
+  for plans nor rule them out: if you want a plan, ask for one and say how.
+- **Not available**: the project's own commands (the `commands` toolset is off, as there is no `commands.json`;
+  it can be turned on in **Project tools** for a registry elsewhere), saved conversations, and the recent projects
+  list. The backups of the files the AI changes are kept in the tools' backup folder outside the folder, as in a
+  set-up project, so that its edits can be undone after the project closes.
+- **A folder that is set up already** can be opened as a temporary project too: the question warns about it and
+  offers **Open normally**. Opened as a temporary project, the project's own tools config, instructions and saved
+  conversations are not used, and the tools cannot reach its `.local-fox` (or `.ollmcp-tools`) folder.
+- The window's title and the project name say **(temporary)**. `/setup` sets the folder up and opens it as a
+  project, without the temporary project's settings.
+- Drive roots, home folders and system folders are refused as in a setup.
 
 ## The window
 
@@ -512,7 +539,7 @@ model goes on without knowing its task. Local Fox keeps that from happening:
 
 ## Saved conversations
 
-Every conversation is saved after each turn, and when the window closes or another project opens, as a file in
+Every conversation is saved after each turn (except in a temporary project), and when the window closes or another project opens, as a file in
 the project's `.local-fox/conversations` folder (forbidden to the tools, and left out of git by a `.gitignore`
 of its own). When a project opens, the notice bar offers to reopen its last conversation (**Reopen it**);
 **≡ > Conversations** lists all of them, and `/reopen` reopens the last one. A reopened conversation starts as a
@@ -524,8 +551,8 @@ being saved to the same file. A clear starts a new file. Delete the files you do
 The core (`local_fox` without `local_fox.ui`) needs only `ollama` and `mcp`. A small command line runs it:
 
 ```bash
-.venv\Scripts\python -m local_fox.cli --project <folder> [--model qwen3.6:35b] [--context 65536] [--yes] [--verbose] [--setup] ["first message"]
-# The folder must be a project; --setup sets it up first (never a drive root or system folder)
+.venv\Scripts\python -m local_fox.cli --project <folder> [--model qwen3.6:35b] [--context 65536] [--yes] [--verbose] [--setup | --temporary] ["first message"]
+# The folder must be a project; --setup sets it up first, --temporary opens it as a temporary project (never a drive root or system folder)
 ```
 
 ## Comparing models through Local Fox

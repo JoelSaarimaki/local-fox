@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLab
 from .. import APP_NAME, __version__
 from .. import config as config_module
 from .. import conversation as c
-from .. import ollama_server, recent_projects, saved_conversations, tools_config, tools_setup
+from .. import ollama_server, recent_projects, saved_conversations, temporary_project, tools_config, tools_setup
 from ..conversation import format_number
 from ..export import to_markdown
 from ..filemap import Rules, tools_config_path
@@ -284,32 +284,44 @@ class MainWindow(QMainWindow):
 
     # --- Project and session ---
 
-    def open_project(self, project: Path, report: str = "") -> None:
+    def open_project(self, project: Path, report: str = "", temporary: bool = False) -> None:
         """
         Opens a project chosen in the project dialogs: starts its servers and a session. Only a set-up project is
-        opened, so the model is never prompted outside one. The report of a setup is shown when the session has started.
+        opened, so the model is never prompted outside one, or a temporary project the user chose in the dialogs
+        (temporary_project.py), whose settings are in memory. The report of a setup is shown when the session has started.
         """
         project = Path(project).resolve()
-        if not tools_setup.is_set_up(project):
+        temp = None
+        if temporary:
+            try:
+                temp = temporary_project.create(project)
+            except tools_setup.SetupRefused as error:
+                self._local_error(f"{project.as_posix()} was not opened: {error}")
+                return
+        elif not tools_setup.is_set_up(project):
             self._local_error(f"{project.as_posix()} is not set up as a project, so it was not opened.")
             return
         old = self.session
         if old:
             self.runner.submit(old.close())
             self.session = None
-        self.session = Session(self.settings, project, QtFrontend(self.bridge))
+        self.session = Session(self.settings, project, QtFrontend(self.bridge), temporary=temp)
         self.session.auto = self.auto_check.isChecked()
-        self.project_label.setText(project.name)
-        self.project_label.setToolTip(str(project))
-        self.setWindowTitle(f"{APP_NAME} — {project.name}")
+        name = f"{project.name} (temporary)" if temp else project.name
+        self.project_label.setText(name)
+        self.project_label.setToolTip(f"{project} — a temporary project: its settings are in memory, and nothing is saved"
+                                      if temp else str(project))
+        self.setWindowTitle(f"{APP_NAME} — {name}")
         self._hide_notice()
-        recent_projects.add(project)
+        if not temp:
+            recent_projects.add(project)  # A temporary project leaves nothing behind, also not in the list
         self._config_notified = None
         self._watch_tools_config()
         session = self.session
-        self.filemap.set_project(project, Rules(project))
+        self.filemap.set_project(project, Rules(project, temp.config if temp else None), temp)
         self.tabs.close_all(project)
-        self.feed.set_entries([c.Entry(c.NOTICE, text=f"Starting the MCP servers of {project.as_posix()}…")])
+        self.feed.set_entries([c.Entry(c.NOTICE, text=f"Starting the tools of the temporary project {project.as_posix()}…" if temp
+                                       else f"Starting the MCP servers of {project.as_posix()}…")])
 
         def started(_):
             self._update_status()
@@ -319,8 +331,8 @@ class MainWindow(QMainWindow):
                 self._config_error = None
             if report:
                 self._local_notice(report)
-            else:
-                self._offer_reopen(session)
+            elif session.temporary is None:
+                self._offer_reopen(session)  # A temporary project has no saved conversations of its own
         self._run(session.start(), started)
 
     def _open_project(self) -> None:
@@ -334,11 +346,13 @@ class MainWindow(QMainWindow):
     def _set_up(self) -> None:
         """
         Creates the open project's missing files (e.g. a deleted instructions.md), after the user confirmed them, and
-        opens the project again so that its servers start with them.
+        opens the project again so that its servers start with them. A temporary project's folder is set up the same
+        way, and then opens as a set-up project, without the temporary project's settings.
         """
         project = self._project()
         if not project:
             return
+        temporary = self.session is not None and self.session.temporary is not None
         if self._busy():
             self._local_error("Stop the model before setting up the project.")
             return
@@ -348,12 +362,15 @@ class MainWindow(QMainWindow):
             self._local_error(f"Not set up: {error}")
             return
         if not changes:
-            self._local_notice(f"{project.as_posix()} is set up: nothing is missing.")
+            self._local_notice(f"{project.as_posix()} is set up: nothing is missing."
+                               + (" To use its own settings, open it normally with \"Open project\" in the ≡ menu." if temporary else ""))
             return
         listed = "\n".join(f"  {change}" for change in changes)
+        question = (f"Set up {project.as_posix()} as a project? It then opens as one, with a new conversation; the "
+                    f"temporary project's settings are not kept. This creates or changes:\n{listed}" if temporary else
+                    f"The project {project.as_posix()} is missing some of its files. This creates or changes:\n{listed}")
         answer = QMessageBox.question(
-            self, "Create the missing files?",
-            f"The project {project.as_posix()} is missing some of its files. This creates or changes:\n{listed}",
+            self, "Set up the project?" if temporary else "Create the missing files?", question,
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         if answer != QMessageBox.Yes:
             return
@@ -889,7 +906,8 @@ class MainWindow(QMainWindow):
         tools = [t.exposed for t in session.servers.tools] if session and session.servers else []
         # The session's model's largest context, for the context sizes offered if config.json names the same model
         known = {session.model: session.max_context} if session and session.max_context else {}
-        dialog = SettingsDialog(self, None, tools, self._project(), known, refuse=self._settings_refused)
+        dialog = SettingsDialog(self, None, tools, self._project(), known, refuse=self._settings_refused,
+                                temporary=session.temporary if session else None)
         dialog.open_folder.connect(self._open_config)
         dialog.saved.connect(self._settings_saved)
         dialog.models_wanted.connect(lambda host: self._list_models_for(dialog, host))
@@ -964,7 +982,7 @@ class MainWindow(QMainWindow):
         if not project:
             return
         try:
-            text = tools_config.change_path(project, key, Path(path), add)
+            text = tools_config.change_path(project, key, Path(path), add, self.session.temporary if self.session else None)
         except tools_config.ToolsConfigError as error:
             self._local_error(str(error))
             return
@@ -996,7 +1014,7 @@ class MainWindow(QMainWindow):
         """
         if self.config_watcher.files() or self.config_watcher.directories():
             self.config_watcher.removePaths(self.config_watcher.files() + self.config_watcher.directories())
-        if self.session:
+        if self.session and self.session.temporary is None:  # A temporary project's config is in no file
             path = tools_config_path(self.session.project)
             self.config_watcher.addPaths([str(p) for p in (path, path.parent) if p.exists()])
 
@@ -1007,7 +1025,7 @@ class MainWindow(QMainWindow):
         not restart them on its own, as that starts a new conversation.
         """
         session = self.session
-        if not session or session.servers is None:
+        if not session or session.servers is None or session.temporary is not None:
             return  # Not started yet: the servers read the config as it is when they start
         path = tools_config_path(session.project)
         if path.exists() and str(path) not in self.config_watcher.files():
@@ -1038,6 +1056,9 @@ class MainWindow(QMainWindow):
     def _fill_conversations_menu(self) -> None:
         self.conversations_menu.clear()
         project = self._project()
+        if self.session and self.session.temporary is not None:
+            self.conversations_menu.addAction("A temporary project's conversations are not saved").setEnabled(False)
+            return
         conversations = saved_conversations.list_saved(project) if project else []
         if not conversations:
             self.conversations_menu.addAction("No saved conversations").setEnabled(False)
@@ -1060,6 +1081,9 @@ class MainWindow(QMainWindow):
 
     def _reopen_latest(self) -> None:
         if not self.session:
+            return
+        if self.session.temporary is not None:
+            self._local_notice("A temporary project's conversations are not saved, so there is none to reopen.")
             return
         current = self.session.saved_path
         others = [s for s in saved_conversations.list_saved(self.session.project) if s.path != current]

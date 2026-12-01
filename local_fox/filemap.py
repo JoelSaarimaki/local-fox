@@ -86,21 +86,23 @@ def instructions_path(project: Path) -> Path:
 class Rules:
     """
     The tools' rules for the paths of a project. Without a tools config, nothing is forbidden and the
-    default folders are ignored.
+    default folders are ignored. A temporary project gives its config, which is in no file (config_path None).
     """
 
-    def __init__(self, project: Path):
+    def __init__(self, project: Path, config: dict | None = None):
         self.project = project.resolve()
-        self.config_path = tools_config_path(self.project)
-        config = {}
-        try:
-            config = json.loads(self.config_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            pass
+        self.config_path = tools_config_path(self.project) if config is None else None
+        if config is None:
+            config = {}
+            try:
+                config = json.loads(self.config_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
         config = config if isinstance(config, dict) else {}
-        # The folder the tools take paths relative to
+        # The folder the tools take paths relative to; a config in no file has an absolute project_dir
         project_dir = config.get("project_dir")
-        self.base = (self.config_path.parent / project_dir).resolve() if isinstance(project_dir, str) else self.project
+        folder = self.config_path.parent if self.config_path else self.project
+        self.base = (folder / project_dir).resolve() if isinstance(project_dir, str) else self.project
         if not self.base.is_dir():
             self.base = self.project
         self.forbidden = self._paths(config.get("forbidden_paths"))
@@ -108,7 +110,7 @@ class Rules:
         self.read_only = self._paths(config.get("read_only_files"))
         ignored = config.get("ignored_dirs")
         self.ignored_dirs = set(ignored) if isinstance(ignored, list) else set(DEFAULT_IGNORED_DIRS)
-        self.protected = {self.config_path.resolve()}
+        self.protected = {self.config_path.resolve()} if self.config_path else set()
         registry = config.get("command_registry")
         if isinstance(registry, str):
             self.protected.add((self.base / registry).resolve())

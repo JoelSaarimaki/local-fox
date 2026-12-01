@@ -13,10 +13,11 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication, QDialog, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QPushButton  # noqa: E402
 
 from local_fox import recent_projects  # noqa: E402
-from local_fox.ui.project_dialog import BACK, ProjectDialog, SetupDialog, choose_project  # noqa: E402
+from local_fox.ui.project_dialog import (BACK, NORMALLY, TEMPORARY, ProjectDialog, SetupDialog,  # noqa: E402
+                                         TemporaryDialog, choose_project)
 
 @pytest.fixture(autouse=True)
 def scratch(tmp_path, monkeypatch):
@@ -64,7 +65,7 @@ def test_setup_question(app, tmp_path):
     plain = tmp_path / "plain"
     plain.mkdir()
     question = SetupDialog(plain)
-    assert buttons(question) == ["Back", "Set up the project"]
+    assert buttons(question) == ["Back", "Open as temporary project", "Set up the project"]
     enter(question)
     assert question.result() == QDialog.Rejected and not (plain / ".local-fox").exists()
     root = SetupDialog(Path(tmp_path.anchor))
@@ -83,10 +84,41 @@ def test_create_sets_up_and_a_project_opens_at_once(app, tmp_path, monkeypatch):
     plain = tmp_path / "plain"
     plain.mkdir()
     monkeypatch.setattr(SetupDialog, "exec", lambda self: QDialog.Accepted)
-    project, report = choose_project(None, startup=True, folder=plain)
+    project, report, temporary = choose_project(None, startup=True, folder=plain)
     assert project == plain.resolve() and (plain / ".local-fox" / "tools-config.json").exists() and "Created" in report
+    assert not temporary
     monkeypatch.setattr(SetupDialog, "exec", lambda self: pytest.fail("A project gets no setup question"))
-    assert choose_project(None, startup=True, folder=plain) == (plain.resolve(), "")
+    assert choose_project(None, startup=True, folder=plain) == (plain.resolve(), "", False)
+
+def test_a_temporary_project_is_asked_about_and_writes_nothing(app, tmp_path, monkeypatch):
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    question = TemporaryDialog(plain)
+    assert buttons(question) == ["Back", "Open as temporary project"]
+    enter(question)
+    assert question.result() == QDialog.Rejected
+    assert TemporaryDialog(Path(tmp_path.anchor)).findChildren(QPushButton)[-1].text() == "Back"  # A drive root never opens
+    # The setup question's "Open as temporary project" asks the temporary project question, which opens it
+    shown = []
+    monkeypatch.setattr(SetupDialog, "exec", lambda self: shown.append("setup") or TEMPORARY)
+    monkeypatch.setattr(TemporaryDialog, "exec", lambda self: shown.append("temporary") or QDialog.Accepted)
+    assert choose_project(None, startup=True, folder=plain) == (plain.resolve(), "", True)
+    assert shown == ["setup", "temporary"] and list(plain.iterdir()) == []
+
+def test_a_set_up_project_as_a_temporary_one_is_warned_about_and_can_open_normally(app, tmp_path, monkeypatch):
+    project = make_project(tmp_path / "project")
+    question = TemporaryDialog(project)
+    assert buttons(question) == ["Back", "Open normally", "Open as temporary project"]
+    texts = " ".join(label.text() for label in question.findChildren(QLabel))
+    assert "This folder is set up as a project (.local-fox)" in texts and "open it normally instead" in texts
+    chosen = ProjectDialog(None, startup=True)
+    monkeypatch.setattr(ProjectDialog, "exec", lambda self: setattr(self, "chosen", project) or setattr(self, "temporary", True)
+                        or QDialog.Accepted)
+    monkeypatch.setattr(TemporaryDialog, "exec", lambda self: NORMALLY)
+    assert choose_project(None, startup=True) == (project.resolve(), "", False)
+    monkeypatch.setattr(TemporaryDialog, "exec", lambda self: QDialog.Accepted)
+    assert choose_project(None, startup=True) == (project.resolve(), "", True)
+    chosen.close()
 
 def test_window_opens_only_a_project(app, tmp_path):
     from local_fox import config
@@ -97,6 +129,25 @@ def test_window_opens_only_a_project(app, tmp_path):
         assert window.session is None and not (tmp_path / ".local-fox").exists()
     finally:
         window.close()
+
+def test_window_opens_a_temporary_project_without_writing_into_it(app, tmp_path):
+    from local_fox import config
+    from local_fox.ui.main_window import MainWindow
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    window = MainWindow(dict(config.DEFAULTS))
+    try:
+        window.open_project(folder, temporary=True)
+        assert window.session is not None and window.session.temporary is not None
+        assert "(temporary)" in window.windowTitle() and recent_projects.load() == []
+        assert not window.config_watcher.files() and not window.config_watcher.directories()
+        window._fill_conversations_menu()
+        assert [a.text() for a in window.conversations_menu.actions()] == ["A temporary project's conversations are not saved"]
+        window.open_project(Path(tmp_path.anchor), temporary=True)  # A drive root is refused, and the open project stays
+        assert window.session.project == folder.resolve()
+    finally:
+        window.close()
+    assert list(folder.iterdir()) == []
 
 def test_no_recent_projects_is_a_text_not_a_row(app):
     dialog = ProjectDialog(None, startup=True)

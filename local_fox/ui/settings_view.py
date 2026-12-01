@@ -410,13 +410,16 @@ class ToolsConfigForm(QWidget):
     settings Local Fox does not know are kept as they are.
     """
 
-    def __init__(self, path: Path, values: dict, tools: list[str] | None = None):
+    def __init__(self, path: Path | None, values: dict, tools: list[str] | None = None):
         super().__init__()
-        self.path = path
+        self.path = path  # None for a temporary project's config, which is in memory
         self.original = values
         self.fields: dict[str, QWidget] = {}
         layout = QVBoxLayout(self)
-        intro = QLabel(f"{path.as_posix()}\nThe tools read it when they start. Only you change it: the tools never let "
+        where = (f"{path.as_posix()}\nThe tools read it when they start." if path else
+                 "The temporary project's tools config, kept in Local Fox's memory: no file is written, and it is gone when "
+                 "the project closes. The tools get it when they start.")
+        intro = QLabel(f"{where} Only you change it: the tools never let "
                        "the AI change its own limits. The details are in the README of ollmcp-generic-tools.", objectName="dim")
         intro.setWordWrap(True)
         intro.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -440,6 +443,9 @@ class ToolsConfigForm(QWidget):
             else:
                 field = QLineEdit("" if value is None else str(value))
                 field.setPlaceholderText("empty: the default" if kind != "str" else "")
+                if key == "project_dir" and path is None:
+                    field.setReadOnly(True)  # A temporary project's folder: the config is in no file it could be relative to
+                    field.setToolTip("The folder opened as a temporary project. Open another folder to change it.")
             self.fields[key] = field
             _row(form, key, field, help_text)
         layout.addStretch(1)
@@ -483,9 +489,10 @@ class SettingsDialog(QDialog):
     models_wanted = Signal(str)
 
     def __init__(self, parent, models: list[str] | None = None, tools: list[str] | None = None, project: Path | None = None,
-                 max_contexts: dict[str, int] | None = None, refuse=None):
+                 max_contexts: dict[str, int] | None = None, refuse=None, temporary=None):
         super().__init__(parent)
         self.setWindowTitle("Settings")
+        self.temporary = temporary  # The open temporary project, whose tools config is saved in memory
         # refuse(settings) returns why a plain "Save" cannot apply them now (the window's _settings_refused), or None
         self.refuse = refuse
         self.resize(820, 760)
@@ -514,7 +521,7 @@ class SettingsDialog(QDialog):
         self.tools_form: ToolsConfigForm | None = None
         if project:
             try:
-                tools_path, tools_values = tools_config.read(project)
+                tools_path, tools_values = tools_config.read(project, temporary)
                 self.tools_form = ToolsConfigForm(tools_path, tools_values, tools)
                 self.tabs.addTab(_scrolled(self.tools_form), "Project tools")
             except tools_config.ToolsConfigError as error:
@@ -581,7 +588,7 @@ class SettingsDialog(QDialog):
                 tools_config.check(tools_values)
             settings = config_module.save(app_values)
             if tools_values is not None:
-                tools_config.write(self.tools_form.path, tools_values)
+                tools_config.write(self.tools_form.path, tools_values, self.temporary)
         except (SettingsError, config_module.ConfigError, tools_config.ToolsConfigError, OSError) as error:
             self.error.setText(f"Not saved: {error}")
             self.error.show()

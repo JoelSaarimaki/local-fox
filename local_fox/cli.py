@@ -14,6 +14,7 @@ from pathlib import Path
 
 from . import config as config_module
 from . import conversation as c
+from . import temporary_project
 from .conversation import Entry, format_number, main_argument
 from .export import to_markdown
 from .session import APPROVAL_OPTIONS, Frontend, Session
@@ -68,6 +69,8 @@ async def main() -> None:
     parser.add_argument("--yes", action="store_true", help="Allow every tool call without asking.")
     parser.add_argument("--verbose", action="store_true", help="Print the thinking and the tool responses.")
     parser.add_argument("--setup", action="store_true", help="Set the folder up for the tools first; existing files are kept.")
+    parser.add_argument("--temporary", action="store_true",
+                        help="Open the folder as a temporary project: nothing is written into it, and nothing is saved.")
     args = parser.parse_args()
     # A Windows console or redirected output may not take every character a model writes (e.g. emoji); a print
     # that fails would end the turn, so such characters are replaced instead
@@ -81,7 +84,19 @@ async def main() -> None:
         settings["num_ctx"] = args.context
     reset(config_module.data_dir() / "logs")  # Every start begins with an empty log
     project = Path(args.project).resolve()
-    if args.setup:
+    temporary = None
+    if args.temporary:
+        if args.setup:
+            sys.exit("--temporary and --setup exclude each other: a temporary project is not set up.")
+        try:
+            temporary = temporary_project.create(project)
+        except SetupRefused as error:
+            sys.exit(f"Not opened: {error}")
+        if reason := temporary_project.unsupported():
+            sys.exit(reason)
+        if existing := temporary_project.existing_setup(project):
+            print(existing)
+    elif args.setup:
         try:
             print(set_up(project))
         except SetupRefused as error:
@@ -90,7 +105,7 @@ async def main() -> None:
         sys.exit(f"{project.as_posix()} is not set up as a project, so the model is not prompted there. "
                  "Give a project's folder with --project, or set this one up with --setup.")
     frontend = ConsoleFrontend(args.yes, args.verbose)
-    session = Session(settings, project, frontend)
+    session = Session(settings, project, frontend, temporary=temporary)
     await session.start()
     print(f"{session.model}, context {format_number(session.num_ctx)}, {format_number(session.used_tokens)} tokens used")
     pending = args.message

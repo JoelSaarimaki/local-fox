@@ -58,8 +58,8 @@ def main() -> int:
     chosen = choose_project(None, startup=True, folder=folder_argument(sys.argv))
     if chosen is None:
         return 0  # Closed before a project was chosen: nothing else starts
-    project, report = chosen
+    project, report, temporary = chosen
     window = MainWindow(settings, config_error)
     window.show()
-    window.open_project(project, report=report)
+    window.open_project(project, report=report, temporary=temporary)
     return app.exec()

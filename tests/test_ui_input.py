@@ -91,7 +91,7 @@ def test_own_changes_to_the_tools_config_are_not_reported_as_outside(app, tmp_pa
     window._tools_config_changed = reported.append
     window._clear = lambda settings=None, restart_tools=False: cleared.append(restart_tools)
     try:
-        window.session = SimpleNamespace(project=tmp_path, servers=object(), rules=None, running=False,
+        window.session = SimpleNamespace(project=tmp_path, servers=object(), rules=None, running=False, temporary=None,
                                          tools_config_text='{"project_dir": ".."}',
                                          read_tools_config=lambda: config_file.read_text(encoding="utf-8"))
         config_file.write_text('{"project_dir": "..", "max_output_chars": 30000}', encoding="utf-8")  # "Save and clear"

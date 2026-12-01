@@ -86,8 +86,10 @@ class FilemapView(QTreeView):
         self.customContextMenuRequested.connect(self._menu)
         self.clicked.connect(self._clicked)
         self.full_paths = False
+        self.temporary = None  # The open temporary project, whose tools config is in memory (temporary_project.py)
 
-    def set_project(self, project: Path, rules: Rules) -> None:
+    def set_project(self, project: Path, rules: Rules, temporary=None) -> None:
+        self.temporary = temporary
         self.model_.set_rules(rules)
         self.model_.setRootPath(str(project))
         self.setRootIndex(self.model_.index(str(project)))
@@ -127,7 +129,7 @@ class FilemapView(QTreeView):
         menu.addAction("Add path to prompt", lambda: self.add_to_prompt.emit(f"`{self.prompt_path(path)}`"))
         menu.addAction("Copy path", lambda: QGuiApplication.clipboard().setText(str(Path(path))))
         rules = self.model_.rules
-        actions = tools_config.path_actions(rules.project, Path(path)) if rules else []
+        actions = tools_config.path_actions(rules.project, Path(path), self.temporary) if rules else []
         if actions:
             # The user's own changes to the tools config; the model never gets these
             menu.addSeparator()

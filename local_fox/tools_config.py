@@ -10,11 +10,15 @@ start, so a change applies when Local Fox restarts them, which starts a new conv
 The checks here are of the kinds of the values only, so that a typo is caught before the file is written. The
 tools' own rules (what a path may be, which names exist) stay in ollmcp-generic-tools: a server that does not
 start with the new config shows its error in the feed. Settings Local Fox does not know are kept as they are.
+
+A temporary project's config is in memory (temporary_project.py): it is read and changed in its TemporaryProject,
+and no file is written. Its path is None where a file's path is returned.
 """
 import json
 from pathlib import Path
 
 from .filemap import Rules, tools_config_path
+from .temporary_project import TemporaryProject
 
 # The settings of the tools config, in the order of the tools' README, with how they are edited and what they do
 SETTINGS = {
@@ -40,10 +44,13 @@ PATH_LISTS = ("allowed_paths", "read_only_files", "forbidden_paths")
 class ToolsConfigError(Exception):
     pass
 
-def read(project: Path) -> tuple[Path, dict]:
+def read(project: Path, temporary: TemporaryProject | None = None) -> tuple[Path | None, dict]:
     """
     Returns the path of the project's tools config and its settings. Raises ToolsConfigError if it cannot be read.
+    A temporary project's path is None, and its settings are a copy, changed only by saving them.
     """
+    if temporary is not None:
+        return None, json.loads(json.dumps(temporary.config))
     path = tools_config_path(Path(project).resolve())
     try:
         values = json.loads(path.read_text(encoding="utf-8"))
@@ -73,11 +80,15 @@ def check(values: dict) -> None:
         if "/" in name or "\\" in name:
             raise ToolsConfigError(f"'ignored_dirs' takes folder names, not paths: {name}. Forbid one folder in 'forbidden_paths' instead.")
 
-def write(path: Path, values: dict) -> None:
+def write(path: Path | None, values: dict, temporary: TemporaryProject | None = None) -> None:
     """
-    Writes the tools config after checking it, keeping the order of its settings.
+    Writes the tools config after checking it, keeping the order of its settings, or for a temporary project keeps
+    it in memory. A temporary project's project_dir stays its folder: the config is in no file it could be relative to.
     """
     check(values)
+    if temporary is not None:
+        temporary.config = {**values, "project_dir": str(temporary.folder)}
+        return
     path.write_text(json.dumps(values, indent=4, ensure_ascii=False) + "\n", encoding="utf-8")
 
 def _listed(rules: Rules, values: list, target: Path) -> str | None:
@@ -91,16 +102,19 @@ def _listed(rules: Rules, values: list, target: Path) -> str | None:
                 return value
     return None
 
-def path_actions(project: Path, path: Path) -> list[tuple[str, str, bool]]:
+def _rules(project: Path, temporary: TemporaryProject | None) -> Rules:
+    return Rules(Path(project).resolve(), temporary.config if temporary is not None else None)
+
+def path_actions(project: Path, path: Path, temporary: TemporaryProject | None = None) -> list[tuple[str, str, bool]]:
     """
     Returns what the filemap's menu offers for a path: (label, path list, add) for each list the path can be
     added to or removed from. Nothing for a project without a tools config, or a path outside the tools' folder.
     """
     try:
-        _, values = read(project)
+        _, values = read(project, temporary)
     except ToolsConfigError:
         return []
-    rules = Rules(Path(project).resolve())
+    rules = _rules(project, temporary)
     target = Path(path).resolve()
     if not target.is_relative_to(rules.base) or target == rules.base:
         return []
@@ -120,12 +134,12 @@ def path_actions(project: Path, path: Path) -> list[tuple[str, str, bool]]:
         actions.append((remove_label if listed else add_label, key, not listed))
     return actions
 
-def change_path(project: Path, key: str, path: Path, add: bool) -> str:
+def change_path(project: Path, key: str, path: Path, add: bool, temporary: TemporaryProject | None = None) -> str:
     """
     Adds a path to one of the path lists of the tools config, or removes it, and returns what was done, for the feed.
     """
-    config_path, values = read(project)
-    rules = Rules(Path(project).resolve())
+    config_path, values = read(project, temporary)
+    rules = _rules(project, temporary)
     target = Path(path).resolve()
     entries = list(values.get(key) or [])
     listed = _listed(rules, entries, target)
@@ -139,5 +153,6 @@ def change_path(project: Path, key: str, path: Path, add: bool) -> str:
     else:
         return f"`{rel}` is already {'in' if add else 'not in'} {key}; nothing was changed."
     values[key] = entries
-    write(config_path, values)
-    return f"{done} in {rules.relative(config_path)}. The tools apply it when they restart."
+    write(config_path, values, temporary)
+    where = "the temporary project's tools config" if temporary is not None else rules.relative(config_path)
+    return f"{done} in {where}. The tools apply it when they restart."

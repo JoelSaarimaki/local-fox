@@ -9,6 +9,16 @@ them their version.
 
 ## Unreleased
 
+- **Temporary projects**: "Temporary project" in the start dialog (and "Open as temporary project" in the setup
+  question, `--temporary` on the command line) opens a folder without setting it up. Local Fox writes nothing into
+  it: the tools config and the instructions are kept in memory and are gone when the project closes, and the
+  conversations are not saved. The tools config can still be changed in the settings view's "Project tools" tab.
+  The instructions are Local Fox's own for a temporary project, without saved plans: ask for a plan if you want
+  one. The project's own commands are not available. A folder that is set up already can be opened this way too,
+  after a warning that offers to open it normally; its own configuration is not used, and its Local Fox folder is
+  hidden from the tools.
+- The bundled tools are ollmcp-generic-tools 1.0.3, which take their config from the client as JSON
+  (`MCP_TOOLS_CONFIG_JSON`); temporary projects need it.
 - **The instructions template asks the model to reuse the project's existing functions** before writing a
   calculation, check or format, and says how to find them; that a type check or build alone is not a test run;
   and that a result must match the examples a request gives. In tests with qwen3.6:35b, it reused the existing

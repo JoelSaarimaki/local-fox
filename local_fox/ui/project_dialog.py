@@ -1,12 +1,15 @@
 """
-Choosing the project: the start dialog with the recent projects and Choose folder, and the setup question for a
-folder that is not a project yet. Local Fox starts with them, before the window, and "Open project" uses them too.
+Choosing the project: the start dialog with the recent projects, Choose folder and Temporary project, the setup
+question for a folder that is not a project yet, and the temporary project question. Local Fox starts with them,
+before the window, and "Open project" uses them too.
 
 Opening is always deliberate: nothing is selected at first, Enter does nothing, and a project opens only with
 Open or a double click. A folder that is not a project gets the setup question, which lists what setting it up
-creates, with "Set up the project" and Back (to the projects). A drive root or system folder is never set up or
-opened (tools_setup.refusal). Closing a dialog (X, Esc) cancels: at the start that quits Local Fox, later it
-keeps the open project.
+creates, with "Set up the project", "Open as temporary project" and Back (to the projects). "Temporary project"
+asks for a folder and then what opening it as a temporary project means (temporary_project.py), warning about an
+existing setup, which a set-up project can be opened with normally instead. A drive root or system folder is never
+set up or opened (tools_setup.refusal). Closing a dialog (X, Esc) cancels: at the start that quits Local Fox, later
+it keeps the open project.
 """
 from pathlib import Path
 
@@ -15,12 +18,14 @@ from PySide6.QtGui import QColor, QDesktopServices, QKeyEvent
 from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QMessageBox,
                                QPushButton, QVBoxLayout)
 
-from .. import APP_NAME, __version__, recent_projects, tools_setup
+from .. import APP_NAME, __version__, recent_projects, temporary_project, tools_setup
 from ..config import config_path
 from . import theme
 from .logo import fox_pixmap
 
 BACK = 2  # The setup question's result for Back; Accepted (1) is Create, Rejected (0) is closing it
+TEMPORARY = 3  # The setup question's result for "Open as temporary project"
+NORMALLY = 4  # The temporary project question's result for "Open normally", for a set-up project
 DESCRIPTION = "Python-based harness for running small local models using Ollama and ollmcp-generic-tools."
 def _button(text: str, slot, primary: bool = False) -> QPushButton:
     button = QPushButton(text, objectName="primary" if primary else "")
@@ -39,12 +44,14 @@ class _NoEnterDialog(QDialog):
 class ProjectDialog(_NoEnterDialog):
     """
     The recent projects, Choose folder, and Open config folder (the folder of config.json, e.g. to fix it before a
-    project opens). After exec() returns Accepted, chosen is the folder.
+    project opens). After exec() returns Accepted, chosen is the folder, and temporary whether it is to be opened as
+    a temporary project ("Temporary project").
     """
 
     def __init__(self, parent=None, startup: bool = True):
         super().__init__(parent)
         self.chosen: Path | None = None
+        self.temporary = False
         self.setWindowTitle("Choose a project")
         self.resize(860, 500)
         layout = QVBoxLayout(self)
@@ -72,7 +79,8 @@ class ProjectDialog(_NoEnterDialog):
         layout.addSpacing(8)
         intro = QLabel("Choose a project folder where you want the local AI to run in. Local Fox will generate .mcp.json and "
                        ".local-fox folder to the project folder if they don't exist already. The generated folder is used to "
-                       "store the project-specific configuration and instruction files.", objectName="dim")
+                       "store the project-specific configuration and instruction files. \"Temporary project\" opens a folder "
+                       "without them: nothing is written into it, and its settings are gone when you close it.", objectName="dim")
         intro.setWordWrap(True)
         layout.addWidget(intro)
 
@@ -95,6 +103,10 @@ class ProjectDialog(_NoEnterDialog):
         buttons.addWidget(_button("Quit" if startup else "Cancel", self.reject))
         buttons.addWidget(_button("Open config folder", self._open_config_folder))
         buttons.addStretch(1)
+        temporary = _button("Temporary project", self._choose_temporary)
+        temporary.setToolTip("Open a folder without setting it up: Local Fox writes nothing into it, the settings are kept "
+                             "in memory, and the conversations are not saved")
+        buttons.addWidget(temporary)
         choose = _button("Choose folder", self._choose_folder)
         buttons.addWidget(choose)
         self.open_button = _button("Open", self._open, primary=True)
@@ -152,12 +164,17 @@ class ProjectDialog(_NoEnterDialog):
         folder.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
-    def _choose_folder(self) -> None:
+    def _choose_folder(self, temporary: bool = False) -> None:
         start = self._selected() or (recent_projects.load() or [Path.home()])[0]
-        folder = QFileDialog.getExistingDirectory(self, "Choose the project folder", str(start if start.is_dir() else Path.home()))
+        title = "Choose the folder for a temporary project" if temporary else "Choose the project folder"
+        folder = QFileDialog.getExistingDirectory(self, title, str(start if start.is_dir() else Path.home()))
         if folder:
             self.chosen = Path(folder)
+            self.temporary = temporary
             self.accept()
+
+    def _choose_temporary(self) -> None:
+        self._choose_folder(temporary=True)
 
 def _text(text: str, style: str) -> QLabel:
     """
@@ -172,9 +189,9 @@ def _text(text: str, style: str) -> QLabel:
 class SetupDialog(_NoEnterDialog):
     """
     The question for a folder that is not a project: what setting it up changes in existing files (on its own, in the
-    accent color) and what it creates, with "Set up the project" and "Back".
-    A folder that must not be set up gets the reason and Back only. exec() returns Accepted for Create, BACK for
-    Back, and Rejected when it is closed.
+    accent color) and what it creates, with "Set up the project", "Open as temporary project" and "Back".
+    A folder that must not be set up gets the reason and Back only. exec() returns Accepted for Create, TEMPORARY
+    for a temporary project, BACK for Back, and Rejected when it is closed.
     """
 
     def __init__(self, project: Path, parent=None):
@@ -216,36 +233,102 @@ class SetupDialog(_NoEnterDialog):
         buttons.addWidget(_button("Back", lambda: self.done(BACK)))
         buttons.addStretch(1)
         if not reason:
+            if not temporary_project.unsupported():
+                temporary = _button("Open as temporary project", lambda: self.done(TEMPORARY))
+                temporary.setToolTip("Open the folder without setting it up: Local Fox writes nothing into it")
+                buttons.addWidget(temporary)
             buttons.addWidget(_button("Set up the project", self.accept, primary=True))
         layout.addLayout(buttons)
 
-def choose_project(parent=None, startup: bool = True, folder: Path | None = None) -> tuple[Path, str] | None:
+class TemporaryDialog(_NoEnterDialog):
+    """
+    The question before a folder opens as a temporary project: what that means, a warning about an existing setup
+    (in the accent color), with "Open as temporary project", "Open normally" for a set-up project, and "Back". A
+    folder that must not be a project, or a Local Fox whose tools cannot run one, gets the reason and Back only.
+    exec() returns Accepted for a temporary project, NORMALLY, BACK, or Rejected when it is closed.
+    """
+
+    def __init__(self, folder: Path, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Temporary project")
+        self.resize(760, 440)
+        layout = QVBoxLayout(self)
+        reason = tools_setup.refusal(folder) or temporary_project.unsupported()
+        title = "This folder cannot be a project" if reason else "Open this folder as a temporary project?"
+        layout.addWidget(QLabel(title, objectName="accent"))
+        path = QLabel(folder.as_posix())
+        path.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        path.setWordWrap(True)
+        layout.addWidget(path)
+        layout.addSpacing(6)
+        set_up = False
+        if reason:
+            layout.addWidget(_text(f"{reason}\n\nGo back and choose a project's own folder.", "error"), 1)
+        else:
+            set_up = tools_setup.is_set_up(folder)
+            existing = temporary_project.existing_setup(folder)
+            if existing:
+                layout.addWidget(_text(existing, "accent-text"))
+                layout.addSpacing(6)
+            layout.addWidget(_text(
+                "The AI's tools can read and change the files in this folder and its subfolders, as in a set-up project. "
+                "Local Fox writes nothing into it: the tools config and the instructions are kept in memory, and are gone "
+                "when you close Local Fox or open another project, with the conversation, which is not saved. You can "
+                "change the tools config in the settings view's \"Project tools\" tab while the project is open.\n\n"
+                "The instructions do not mention plans: if you want one, ask for it and say how. The project's own "
+                "commands (tests and the like) are not available, so the model cannot run them. Backups of the files the AI "
+                "changes are kept outside the folder, as in a set-up project, so that its edits can be undone.", "dim"), 1)
+        buttons = QHBoxLayout()
+        buttons.addWidget(_button("Back", lambda: self.done(BACK)))
+        buttons.addStretch(1)
+        if set_up:
+            buttons.addWidget(_button("Open normally", lambda: self.done(NORMALLY)))
+        if not reason:
+            buttons.addWidget(_button("Open as temporary project", self.accept, primary=True))
+        layout.addLayout(buttons)
+
+def choose_project(parent=None, startup: bool = True, folder: Path | None = None) -> tuple[Path, str, bool] | None:
     """
     Asks for the project: the start dialog (or the given folder first), then the setup question for a folder that is
-    not a project. Returns the project and the setup's report ('' if it was a project already), or None if the user
-    closed a dialog: at the start Local Fox then quits, later the open project stays.
+    not a project, or the temporary project question. Returns the project, the setup's report ('' if it was a project
+    already) and whether it opens as a temporary project, or None if the user closed a dialog: at the start Local Fox
+    then quits, later the open project stays.
     """
+    temporary = False
     while True:
         if folder is None:
             dialog = ProjectDialog(parent, startup)
             if dialog.exec() != QDialog.Accepted or dialog.chosen is None:
                 return None
-            folder = dialog.chosen
+            folder, temporary = dialog.chosen, dialog.temporary
         folder = Path(folder).resolve()
         if not folder.is_dir():
             QMessageBox.warning(parent, APP_NAME, f"{folder.as_posix()} does not exist.")
             folder = None
             continue
+        if temporary:
+            answer = TemporaryDialog(folder, parent).exec()
+            if answer == QDialog.Accepted:
+                return folder, "", True
+            if answer == NORMALLY:
+                return folder, "", False
+            if answer != BACK:
+                return None
+            folder, temporary = None, False
+            continue
         if tools_setup.is_set_up(folder):
-            return folder, ""
+            return folder, "", False
         answer = SetupDialog(folder, parent).exec()
         if answer == BACK:
             folder = None
             continue
+        if answer == TEMPORARY:
+            temporary = True  # Asked again with what a temporary project means
+            continue
         if answer != QDialog.Accepted:
             return None
         try:
-            return folder, tools_setup.set_up(folder)
+            return folder, tools_setup.set_up(folder), False
         except Exception as error:
             QMessageBox.critical(parent, APP_NAME, f"{folder.as_posix()} was not set up: {error}")
             folder = None
